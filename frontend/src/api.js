@@ -6,11 +6,11 @@ async function request(url, options) {
   return res;
 }
 
-// بترجّع دايماً Array — لو الباك اند واقع أو رد غلط الصفحة ما بتعملش crash
-export async function getTransactions() {
+ export async function getTransactions() {
   try {
     const res = await request(TRANSACTIONS_URL);
     const data = await res.json();
+    console.log("API URL:", TRANSACTIONS_URL);
     return Array.isArray(data) ? data : [];
   } catch (error) {
     console.error("Could not load transactions:", error);

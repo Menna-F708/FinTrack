@@ -52,8 +52,7 @@ function parseJsonString(raw) {
 
 function readJson(req) {
   return new Promise((resolve, reject) => {
-    // Vercel بيقرأ الـ body لوحده ويحطه في req.body
-    if (req.body !== undefined && req.body !== null) {
+     if (req.body !== undefined && req.body !== null) {
       if (Buffer.isBuffer(req.body)) {
         try {
           return resolve(parseJsonString(req.body.toString("utf8")));
@@ -127,8 +126,7 @@ function listItems(items, params) {
   return result;
 }
 
-/* ---------------------------- المسارات ---------------------------- */
-
+ 
 async function handler(req, res) {
   setCors(res);
   if (req.method === "OPTIONS") {
@@ -145,11 +143,9 @@ async function handler(req, res) {
       throw httpError(400, "Bad request path");
     }
 
-    // نقبل المسار بالبادئة /api كمان (بعض إعدادات الاستضافة بتضيفها): /api/mydata = /mydata
-    if (parts[0] === "api") parts.shift();
+     if (parts[0] === "api") parts.shift();
 
-    // فحص الحالة (بيظهر نوع التخزين المستخدم)
-    if (parts.length === 0 || (parts.length === 1 && parts[0] === "health")) {
+     if (parts.length === 0 || (parts.length === 1 && parts[0] === "health")) {
       return send(res, 200, { status: "ok", resource: `/${RESOURCE}`, storage: store.name });
     }
     if (parts[0] !== RESOURCE || parts.length > 2) throw httpError(404, "Not found");
