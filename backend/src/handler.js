@@ -1,66 +1,22 @@
 "use strict";
 /**
  * FinTrack API — خادم REST صغير بدون أي مكتبات خارجية.
- * بيدعم نفس شكل json-server اللي الفرونت كان بيستخدمه:
- *   GET    /mydata            -> كل العمليات (فلترة بـ ?type=income ، وترتيب بـ ?_sort=date&_order=desc)
+ *   GET    /mydata            -> كل العمليات (فلترة ?type=income ، ترتيب ?_sort=date&_order=desc ، ?_limit=)
  *   GET    /mydata/:id        -> عملية واحدة
  *   POST   /mydata            -> إضافة عملية
  *   PUT    /mydata/:id        -> استبدال عملية
  *   PATCH  /mydata/:id        -> تعديل جزء من عملية
  *   DELETE /mydata/:id        -> حذف عملية
+ * التخزين: ملف db.json افتراضياً، أو Upstash Redis لو متغيرات البيئة موجودة (شوف store.js).
  */
-const fs = require("fs");
-const os = require("os");
-const path = require("path");
 const crypto = require("crypto");
+const createStore = require("./store");
 
 const RESOURCE = "mydata";
-const SEED_FILE = path.join(__dirname, "..", "db.json");
-// على Vercel الملفات للقراءة فقط ما عدا /tmp، فبننسخ الداتا الأولية هناك.
-const DB_FILE =
-  process.env.DB_FILE ||
-  (process.env.VERCEL ? path.join(os.tmpdir(), "fintrack-db.json") : SEED_FILE);
 const ALLOWED_ORIGIN = process.env.ALLOWED_ORIGIN || "*";
 const MAX_BODY_BYTES = 100 * 1024;
 
-/* ---------------------------- التخزين ---------------------------- */
-
-function ensureDb() {
-  if (!fs.existsSync(DB_FILE)) {
-    fs.mkdirSync(path.dirname(DB_FILE), { recursive: true });
-    if (fs.existsSync(SEED_FILE)) fs.copyFileSync(SEED_FILE, DB_FILE);
-    else fs.writeFileSync(DB_FILE, JSON.stringify({ [RESOURCE]: [] }, null, 2));
-  }
-}
-
-function readDb() {
-  ensureDb();
-  let db;
-  try {
-    db = JSON.parse(fs.readFileSync(DB_FILE, "utf8"));
-  } catch (e) {
-    db = {};
-  }
-  if (!db || typeof db !== "object" || Array.isArray(db)) db = {};
-  if (!Array.isArray(db[RESOURCE])) db[RESOURCE] = [];
-  return db;
-}
-
-function writeDb(db) {
-  // كتابة آمنة: ملف مؤقت ثم إعادة تسمية، عشان الملف ما يتبوظش لو العملية اتقطعت
-  const tmp = `${DB_FILE}.${process.pid}.tmp`;
-  fs.writeFileSync(tmp, JSON.stringify(db, null, 2));
-  fs.renameSync(tmp, DB_FILE);
-}
-
-function newId(items) {
-  const used = new Set(items.map((i) => String(i.id)));
-  for (let attempt = 0; attempt < 20; attempt++) {
-    const id = crypto.randomBytes(attempt < 10 ? 2 : 4).toString("hex");
-    if (!used.has(id)) return id;
-  }
-  return crypto.randomUUID();
-}
+const store = createStore();
 
 /* ---------------------------- أدوات HTTP ---------------------------- */
 
@@ -98,7 +54,13 @@ function readJson(req) {
   return new Promise((resolve, reject) => {
     // Vercel بيقرأ الـ body لوحده ويحطه في req.body
     if (req.body !== undefined && req.body !== null) {
-      if (Buffer.isBuffer(req.body)) return resolve(parseJsonString(req.body.toString("utf8")));
+      if (Buffer.isBuffer(req.body)) {
+        try {
+          return resolve(parseJsonString(req.body.toString("utf8")));
+        } catch (e) {
+          return reject(e);
+        }
+      }
       if (typeof req.body === "string") {
         try {
           return resolve(parseJsonString(req.body));
@@ -132,11 +94,15 @@ function readJson(req) {
   });
 }
 
-function isPlainObject(v) {
-  return v !== null && typeof v === "object" && !Array.isArray(v);
-}
+const isPlainObject = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
 
-/* ---------------------------- المسارات ---------------------------- */
+async function newId() {
+  for (let attempt = 0; attempt < 20; attempt++) {
+    const id = crypto.randomBytes(attempt < 10 ? 2 : 4).toString("hex");
+    if (!(await store.get(id))) return id;
+  }
+  return crypto.randomUUID();
+}
 
 function listItems(items, params) {
   let result = items.slice();
@@ -161,6 +127,8 @@ function listItems(items, params) {
   return result;
 }
 
+/* ---------------------------- المسارات ---------------------------- */
+
 async function handler(req, res) {
   setCors(res);
   if (req.method === "OPTIONS") {
@@ -177,34 +145,34 @@ async function handler(req, res) {
       throw httpError(400, "Bad request path");
     }
 
-    // فحص الحالة
+    // نقبل المسار بالبادئة /api كمان (بعض إعدادات الاستضافة بتضيفها): /api/mydata = /mydata
+    if (parts[0] === "api") parts.shift();
+
+    // فحص الحالة (بيظهر نوع التخزين المستخدم)
     if (parts.length === 0 || (parts.length === 1 && parts[0] === "health")) {
-      return send(res, 200, { status: "ok", resource: `/${RESOURCE}` });
+      return send(res, 200, { status: "ok", resource: `/${RESOURCE}`, storage: store.name });
     }
     if (parts[0] !== RESOURCE || parts.length > 2) throw httpError(404, "Not found");
 
     const id = parts[1];
-    const db = readDb();
-    const items = db[RESOURCE];
-    const index = id === undefined ? -1 : items.findIndex((i) => String(i.id) === id);
 
     switch (req.method) {
       case "GET": {
-        if (id === undefined) return send(res, 200, listItems(items, url.searchParams));
-        if (index === -1) throw httpError(404, "Not found");
-        return send(res, 200, items[index]);
+        if (id === undefined) return send(res, 200, listItems(await store.list(), url.searchParams));
+        const item = await store.get(id);
+        if (!item) throw httpError(404, "Not found");
+        return send(res, 200, item);
       }
       case "POST": {
         if (id !== undefined) throw httpError(405, "Method not allowed");
         const body = await readJson(req);
         if (!isPlainObject(body)) throw httpError(400, "Body must be a JSON object");
         const hasId = body.id !== undefined && body.id !== null && body.id !== "";
-        if (hasId && items.some((i) => String(i.id) === String(body.id))) {
+        if (hasId && (await store.get(body.id))) {
           throw httpError(409, "An item with this id already exists");
         }
-        const item = { ...body, id: hasId ? body.id : newId(items) };
-        items.push(item);
-        writeDb(db);
+        const item = { ...body, id: hasId ? body.id : await newId() };
+        await store.create(item);
         return send(res, 201, item);
       }
       case "PUT":
@@ -212,20 +180,19 @@ async function handler(req, res) {
         if (id === undefined) throw httpError(405, "Method not allowed");
         const body = await readJson(req);
         if (!isPlainObject(body)) throw httpError(400, "Body must be a JSON object");
-        if (index === -1) throw httpError(404, "Not found");
-        const { id: _ignored, ...fields } = body;
-        items[index] =
+        const existing = await store.get(id);
+        if (!existing) throw httpError(404, "Not found");
+        const { id: ignored, ...fields } = body; // eslint-disable-line no-unused-vars
+        const updated =
           req.method === "PUT"
-            ? { ...fields, id: items[index].id }
-            : { ...items[index], ...fields, id: items[index].id };
-        writeDb(db);
-        return send(res, 200, items[index]);
+            ? { ...fields, id: existing.id }
+            : { ...existing, ...fields, id: existing.id };
+        await store.update(id, updated);
+        return send(res, 200, updated);
       }
       case "DELETE": {
         if (id === undefined) throw httpError(405, "Method not allowed");
-        if (index === -1) throw httpError(404, "Not found");
-        items.splice(index, 1);
-        writeDb(db);
+        if (!(await store.remove(id))) throw httpError(404, "Not found");
         return send(res, 200, {});
       }
       default:

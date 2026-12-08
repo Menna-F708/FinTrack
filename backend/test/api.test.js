@@ -43,6 +43,23 @@ test("GET /mydata returns the seeded transactions as an array", async () => {
   assert.ok(r.body.every((t) => t.id && t.type));
 });
 
+test("the /api prefix is accepted too (hosting rewrites)", async () => {
+  const list = await json(await fetch(`${base}/api/mydata`));
+  assert.equal(list.status, 200);
+  assert.ok(Array.isArray(list.body));
+  const root = await json(await fetch(`${base}/api`));
+  assert.equal(root.body.status, "ok");
+  const created = await json(
+    await fetch(`${base}/api/mydata`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ Nametranszction: "via-api-prefix", Price: 1, type: "income" }),
+    }),
+  );
+  assert.equal(created.status, 201);
+  await fetch(`${base}/api/mydata/${created.body.id}`, { method: "DELETE" });
+});
+
 test("CORS headers are present", async () => {
   const r = await fetch(`${base}/mydata`);
   assert.equal(r.headers.get("access-control-allow-origin"), "*");
