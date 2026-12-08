@@ -1,0 +1,15 @@
+{
+  "name": "fintrack-api",
+  "version": "1.0.0",
+  "private": true,
+  "description": "REST API for FinTrack (no external dependencies)",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node --watch server.js",
+    "test": "node --test"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}

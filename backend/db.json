@@ -1,0 +1,49 @@
+{
+  "mydata": [
+    {
+      "id": "40ae",
+      "date": "2026-02-24",
+      "Nametranszction": "Shopping",
+      "Price": 3000,
+      "Category": "Shopping",
+      "Notes": "Will Saved",
+      "type": "expense"
+    },
+    {
+      "id": "fcc1",
+      "date": "2026-02-24",
+      "Nametranszction": "Salary Job",
+      "Price": 6000,
+      "Category": "Salary",
+      "Notes": "Saved",
+      "type": "income"
+    },
+    {
+      "id": "ecb9",
+      "date": "2026-02-24",
+      "Nametranszction": "Medicein",
+      "Price": 4000,
+      "Category": "Pharmacy",
+      "Notes": "",
+      "type": "expense"
+    },
+    {
+      "id": "7271",
+      "date": "2026-02-24",
+      "Nametranszction": "Cachback",
+      "Price": 300,
+      "Category": "Cashback",
+      "Notes": "Saved",
+      "type": "income"
+    },
+    {
+      "id": "1b72",
+      "date": "2026-02-24",
+      "Nametranszction": "Online Sales",
+      "Price": 300,
+      "Category": "Online Sales",
+      "Notes": "addtion",
+      "type": "income"
+    }
+  ]
+}
